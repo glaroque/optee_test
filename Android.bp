@@ -25,11 +25,6 @@ python_binary_host {
     name: "file_to_c_py",
     main: "scripts/file_to_c.py",
     srcs: ["scripts/file_to_c.py"],
-    version: {
-        py3: {
-            embedded_launcher: true,
-        },
-    },
 }
 
 //###############################################################################
