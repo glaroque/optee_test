@@ -38,8 +38,14 @@ cc_binary {
     shared_libs: [
         "libteec",
         "libckteec",
+        // OpenSSL (BoringSSL in AOSP) is used by:
+        // - Mbed TLS test 8103
+        // - User/group login tests 1027 and 1028
+        // - Remote attestation test 1037
+        "libcrypto",
     ],
     cflags: [
+        "-DOPENSSL_FOUND=1",
         "-DCFG_PKCS11_TA",
         "-DCFG_GP_SOCKETS", 
         "-DCFG_SECURE_PARTITION",
