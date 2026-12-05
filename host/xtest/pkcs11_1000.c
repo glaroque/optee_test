@@ -1201,14 +1201,18 @@ static CK_ATTRIBUTE cktest_token_object[] = {
 	{ CKA_VALUE,	(void *)cktest_aes128_key, sizeof(cktest_aes128_key) },
 };
 
+static const CK_BBOOL ck_true = CK_TRUE;
+static const CK_BBOOL ck_false = CK_FALSE;
+static const CK_OBJECT_CLASS secret_key_class = CKO_SECRET_KEY;
+static const CK_KEY_TYPE aes_key_type = CKK_AES;
+
 static CK_ATTRIBUTE cktest_session_object[] = {
-	{ CKA_DECRYPT,	&(CK_BBOOL){CK_TRUE}, sizeof(CK_BBOOL) },
-	{ CKA_TOKEN,	&(CK_BBOOL){CK_FALSE}, sizeof(CK_BBOOL) },
-	{ CKA_MODIFIABLE, &(CK_BBOOL){CK_TRUE}, sizeof(CK_BBOOL) },
-	{ CKA_KEY_TYPE,	&(CK_KEY_TYPE){CKK_AES}, sizeof(CK_KEY_TYPE) },
-	{ CKA_CLASS,	&(CK_OBJECT_CLASS){CKO_SECRET_KEY},
-						sizeof(CK_OBJECT_CLASS) },
-	{ CKA_VALUE,	(void *)cktest_aes128_key, sizeof(cktest_aes128_key) },
+	{ CKA_DECRYPT,	  (void *)&ck_true,         sizeof(CK_BBOOL) },
+	{ CKA_TOKEN,	  (void *)&ck_false,        sizeof(CK_BBOOL) },
+	{ CKA_MODIFIABLE, (void *)&ck_true,         sizeof(CK_BBOOL) },
+	{ CKA_KEY_TYPE,	  (void *)&aes_key_type,    sizeof(CK_KEY_TYPE) },
+	{ CKA_CLASS,	  (void *)&secret_key_class, sizeof(CK_OBJECT_CLASS) },
+	{ CKA_VALUE,	  (void *)cktest_aes128_key, sizeof(cktest_aes128_key) },
 };
 
 /* Create session object and token object from a session */
@@ -6781,6 +6785,20 @@ static int test_rsa_pkcs_operations(ADBG_Case_t *c,
 	if (!ADBG_EXPECT_CK_OK(c, rv))
 		goto err_destr_obj;
 
+	rv = C_VerifyInit(session, &sign_mechanism, public_key);
+	if (!ADBG_EXPECT_CK_OK(c, rv))
+		goto err_destr_obj;
+
+	/*
+	 * Use decreased length to represent "corrupted" message
+	 * of a different length
+	 */
+	rv = C_Verify(session, (void *)digest_test_pattern_sha256,
+		      sizeof(digest_test_pattern_sha256) - 1, (void *)signature,
+		      signature_len);
+	if (!ADBG_EXPECT_CK_RESULT(c, CKR_SIGNATURE_INVALID, rv))
+		goto err_destr_obj;
+
 non_prehashed_rsa_tests:
 
 	for (i = 0; i < ARRAY_SIZE(rsa_pkcs_sign_tests); i++) {
@@ -6816,6 +6834,20 @@ non_prehashed_rsa_tests:
 			      rsa_pkcs_sign_tests[i].data_size,
 			      (void *)signature, signature_len);
 		if (!ADBG_EXPECT_CK_OK(c, rv))
+			goto err_destr_obj;
+
+		rv = C_VerifyInit(session, &sign_mechanism, public_key);
+		if (!ADBG_EXPECT_CK_OK(c, rv))
+			goto err_destr_obj;
+
+		/*
+		* Use decreased length to represent "corrupted" message
+		* of a different length
+		*/
+		rv = C_Verify(session, (void *)rsa_pkcs_sign_tests[i].data,
+			      rsa_pkcs_sign_tests[i].data_size - 1,
+			      (void *)signature, signature_len);
+		if (!ADBG_EXPECT_CK_RESULT(c, CKR_SIGNATURE_INVALID, rv))
 			goto err_destr_obj;
 	}
 
@@ -7693,10 +7725,10 @@ static void xtest_pkcs11_test_1024(ADBG_Case_t *c)
 	X509 *x509_cert = NULL;
 	uint8_t *x509_cert_der = NULL;
 	int x509_cert_der_size = 0;
-	X509_NAME *x509_subject_name = NULL;
+	const X509_NAME *x509_subject_name = NULL;
 	uint8_t *x509_subject_name_der = NULL;
 	int x509_subject_name_der_size = 0;
-	X509_NAME *x509_issuer_name = NULL;
+	const X509_NAME *x509_issuer_name = NULL;
 	uint8_t *x509_issuer_name_der = NULL;
 	int x509_issuer_name_der_size = 0;
 	ASN1_INTEGER *x509_serial_number = NULL;
@@ -8432,7 +8464,7 @@ static CK_RV test_rsa_aes_wrap(ADBG_Case_t *c, CK_SESSION_HANDLE session,
 		{ CKA_TOKEN, &(CK_BBOOL){ CK_TRUE }, sizeof(CK_BBOOL) },
 		{ CKA_SIGN, &(CK_BBOOL){ CK_TRUE }, sizeof(CK_BBOOL) },
 		{ CKA_DECRYPT, &(CK_BBOOL){ CK_TRUE }, sizeof(CK_BBOOL) },
-		{ CKA_SENSITIVE, &(CK_BBOOL){ CK_TRUE }, sizeof(CK_BBOOL) },
+		{ CKA_SENSITIVE, &(CK_BBOOL){ CK_FALSE }, sizeof(CK_BBOOL) },
 		{ CKA_EXTRACTABLE, &(CK_BBOOL){ CK_TRUE }, sizeof(CK_BBOOL) },
 		{ CKA_MODULUS, (CK_VOID_PTR)t->target.rsa.modulus,
 		  t->target.rsa.modulus_len },
@@ -8660,7 +8692,6 @@ static void xtest_pkcs11_test_1026(ADBG_Case_t *c)
 		{ CKA_KEY_TYPE,	&(CK_KEY_TYPE){ CKK_RSA }, sizeof(CK_KEY_TYPE) },
 		{ CKA_TOKEN, &(CK_BBOOL){ CK_TRUE }, sizeof(CK_BBOOL) },
 		{ CKA_SIGN, &(CK_BBOOL){ CK_TRUE }, sizeof(CK_BBOOL) },
-		{ CKA_DECRYPT, &(CK_BBOOL){ CK_TRUE }, sizeof(CK_BBOOL) },
 		{ CKA_SENSITIVE, &(CK_BBOOL){ CK_TRUE }, sizeof(CK_BBOOL) },
 		{ CKA_EXTRACTABLE, &(CK_BBOOL){ CK_TRUE }, sizeof(CK_BBOOL) },
 		{ CKA_UNWRAP, &(CK_BBOOL){ CK_TRUE }, sizeof(CK_BBOOL) },
@@ -8692,15 +8723,10 @@ static void xtest_pkcs11_test_1026(ADBG_Case_t *c)
 	if (!ADBG_EXPECT_CK_OK(c, rv))
 		goto close_lib;
 
-	rv = C_Login(session, CKU_USER,	test_token_user_pin,
-		     sizeof(test_token_user_pin));
-	if (!ADBG_EXPECT_CK_OK(c, rv))
-		goto close_session;
-
 	for (i = 0; i < ARRAY_SIZE(rsa_aes_wrap_tests); i++) {
 		rv = test_rsa_aes_wrap(c, session, &rsa_aes_wrap_tests[i]);
 		if (rv != CKR_OK)
-			goto logout;
+			goto close_session;
 	}
 
 	Do_ADBG_BeginSubCase(c, "Test external key unwrap with RSA AES");
@@ -8728,8 +8754,6 @@ out:
 	if (private_key != CK_INVALID_HANDLE)
 		ADBG_EXPECT_CK_OK(c, C_DestroyObject(session, private_key));
 	Do_ADBG_EndSubCase(c, NULL);
-logout:
-	ADBG_EXPECT_CK_OK(c, C_Logout(session));
 close_session:
 	ADBG_EXPECT_CK_OK(c, C_CloseSession(session));
 close_lib:

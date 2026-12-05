@@ -441,6 +441,37 @@ static TEEC_Result ta_crypt_cmd_cipher_do_final(ADBG_Case_t *c,
 	return res;
 }
 
+static TEEC_Result ta_crypt_cmd_cipher_do_final_discard(ADBG_Case_t *c,
+							 TEEC_Session *s,
+							 TEE_OperationHandle oph,
+							 const void *src,
+							 size_t src_len)
+{
+	TEEC_Result res = TEEC_ERROR_GENERIC;
+	TEEC_Operation op = TEEC_OPERATION_INITIALIZER;
+	uint32_t ret_orig = 0;
+
+	assert((uintptr_t)oph <= UINT32_MAX);
+	op.params[0].value.a = (uint32_t)(uintptr_t)oph;
+
+	op.params[1].tmpref.buffer = (void *)src;
+	op.params[1].tmpref.size = src_len;
+
+	op.paramTypes = TEEC_PARAM_TYPES(TEEC_VALUE_INPUT,
+					 TEEC_MEMREF_TEMP_INPUT,
+					 TEEC_NONE, TEEC_NONE);
+
+	res = TEEC_InvokeCommand(s, TA_CRYPT_CMD_CIPHER_DO_FINAL, &op,
+				 &ret_orig);
+
+	if (res != TEEC_SUCCESS) {
+		(void)ADBG_EXPECT_TEEC_ERROR_ORIGIN(c, TEEC_ORIGIN_TRUSTED_APP,
+						    ret_orig);
+	}
+
+	return res;
+}
+
 static TEEC_Result ta_crypt_cmd_random_number_generate(ADBG_Case_t *c,
 						       TEEC_Session *s,
 						       void *buf,
@@ -610,6 +641,45 @@ static TEEC_Result ta_crypt_cmd_ae_encrypt_final(ADBG_Case_t *c,
 	return res;
 }
 
+static TEEC_Result ta_crypt_cmd_ae_encrypt_final_discard(ADBG_Case_t *c,
+							  TEEC_Session *s,
+							  TEE_OperationHandle oph,
+							  const void *src,
+							  size_t src_len,
+							  void *tag,
+							  size_t *tag_len)
+{
+	TEEC_Result res = TEEC_ERROR_GENERIC;
+	TEEC_Operation op = TEEC_OPERATION_INITIALIZER;
+	uint32_t ret_orig = 0;
+
+	assert((uintptr_t)oph <= UINT32_MAX);
+	op.params[0].value.a = (uint32_t)(uintptr_t)oph;
+
+	op.params[1].tmpref.buffer = (void *)src;
+	op.params[1].tmpref.size = src_len;
+
+	op.params[3].tmpref.buffer = tag;
+	op.params[3].tmpref.size = *tag_len;
+
+	op.paramTypes = TEEC_PARAM_TYPES(TEEC_VALUE_INPUT,
+					 TEEC_MEMREF_TEMP_INPUT,
+					 TEEC_NONE,
+					 TEEC_MEMREF_TEMP_OUTPUT);
+
+	res = TEEC_InvokeCommand(s, TA_CRYPT_CMD_AE_ENCRYPT_FINAL, &op,
+				 &ret_orig);
+
+	if (res != TEEC_SUCCESS) {
+		(void)ADBG_EXPECT_TEEC_ERROR_ORIGIN(c, TEEC_ORIGIN_TRUSTED_APP,
+						    ret_orig);
+	}
+
+	*tag_len = op.params[3].tmpref.size;
+
+	return res;
+}
+
 static TEEC_Result ta_crypt_cmd_ae_decrypt_final(ADBG_Case_t *c,
 						 TEEC_Session *s,
 						 TEE_OperationHandle oph,
@@ -647,6 +717,43 @@ static TEEC_Result ta_crypt_cmd_ae_decrypt_final(ADBG_Case_t *c,
 	}
 
 	*dst_len = op.params[2].tmpref.size;
+
+	return res;
+}
+
+static TEEC_Result ta_crypt_cmd_ae_decrypt_final_discard(ADBG_Case_t *c,
+							  TEEC_Session *s,
+							  TEE_OperationHandle oph,
+							  const void *src,
+							  size_t src_len,
+							  const void *tag,
+							  size_t tag_len)
+{
+	TEEC_Result res = TEEC_ERROR_GENERIC;
+	TEEC_Operation op = TEEC_OPERATION_INITIALIZER;
+	uint32_t ret_orig = 0;
+
+	assert((uintptr_t)oph <= UINT32_MAX);
+	op.params[0].value.a = (uint32_t)(uintptr_t)oph;
+
+	op.params[1].tmpref.buffer = (void *)src;
+	op.params[1].tmpref.size = src_len;
+
+	op.params[3].tmpref.buffer = (void *)tag;
+	op.params[3].tmpref.size = tag_len;
+
+	op.paramTypes = TEEC_PARAM_TYPES(TEEC_VALUE_INPUT,
+					 TEEC_MEMREF_TEMP_INPUT,
+					 TEEC_NONE,
+					 TEEC_MEMREF_TEMP_INPUT);
+
+	res = TEEC_InvokeCommand(s, TA_CRYPT_CMD_AE_DECRYPT_FINAL, &op,
+				 &ret_orig);
+
+	if (res != TEEC_SUCCESS) {
+		(void)ADBG_EXPECT_TEEC_ERROR_ORIGIN(c, TEEC_ORIGIN_TRUSTED_APP,
+						    ret_orig);
+	}
 
 	return res;
 }
@@ -1501,6 +1608,15 @@ static void xtest_tee_test_4001(ADBG_Case_t *c)
 		if (!ADBG_EXPECT_TEEC_SUCCESS(c,
 			ta_crypt_cmd_copy_operation(c, &session, op2, op1)))
 			goto out;
+
+		if (hash_cases[n].algo != TEE_ALG_SHAKE128 &&
+		    hash_cases[n].algo != TEE_ALG_SHAKE256) {
+			out_size = 1;
+			if (!ADBG_EXPECT_TEEC_RESULT(c, TEEC_ERROR_SHORT_BUFFER,
+				ta_crypt_cmd_digest_do_final(c, &session, op1,
+							     NULL, 0, out, &out_size)))
+				goto out;
+		}
 
 		out_size = hash_cases[n].out_len - hash_cases[n].in_incr;
 		if (!ADBG_EXPECT_TEEC_SUCCESS(c,
@@ -2913,6 +3029,7 @@ static const struct xtest_ae_case ae_cases[] = {
 #endif
 #include "aes_gcm_counter_overflow_test_encrypt.h"
 #include "aes_gcm_counter_overflow_test_decrypt.h"
+#include "aes_gcm_counter_overflow_test_corner.h"
 };
 
 static void xtest_tee_test_4005(ADBG_Case_t *c)
@@ -6822,9 +6939,13 @@ static bool alloc_oph_4017(ADBG_Case_t *c, TEEC_Session *s, uint32_t algo,
 		.content.ref.buffer = key,
 		.content.ref.length = key_size,
 	};
+	uint32_t key_type = TEE_TYPE_AES;
 	bool ret = false;
 
-	res = ta_crypt_cmd_allocate_transient_object(c, s, TEE_TYPE_AES,
+	if (algo == TEE_ALG_DES_CBC_NOPAD)
+		key_type = TEE_TYPE_DES;
+
+	res = ta_crypt_cmd_allocate_transient_object(c, s, key_type,
 						     key_size * 8, &key_handle);
 	if (!ADBG_EXPECT_TEEC_SUCCESS(c, res))
 		goto out;
@@ -6834,7 +6955,7 @@ static bool alloc_oph_4017(ADBG_Case_t *c, TEEC_Session *s, uint32_t algo,
 		goto out;
 
 	if (algo == TEE_ALG_AES_XTS) {
-		res = ta_crypt_cmd_allocate_transient_object(c, s, TEE_TYPE_AES,
+		res = ta_crypt_cmd_allocate_transient_object(c, s, key_type,
 							     key_size * 8,
 							     &key2_handle);
 		if (!ADBG_EXPECT_TEEC_SUCCESS(c, res))
@@ -7081,3 +7202,452 @@ static void xtest_tee_test_4017(ADBG_Case_t *c)
 
 ADBG_CASE_DEFINE(regression, 4017, xtest_tee_test_4017,
 		 "Test TEE Internal API Cipher block buffering");
+
+static void xtest_tee_test_4018(ADBG_Case_t *c)
+{
+	TEEC_Result res = TEEC_ERROR_GENERIC;
+	TEE_ObjectHandle key_obj = 0;
+	TEE_OperationHandle oph = 0;
+	uint32_t ret_orig = 0;
+	TEEC_Session s = { };
+	uint8_t key_data[16] = {
+		0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+		0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f
+	};
+	TEE_Attribute attr = {
+		.attributeID = TEE_ATTR_SECRET_VALUE,
+		.content.ref.buffer = key_data,
+		.content.ref.length = sizeof(key_data)
+	};
+
+	if (!ADBG_EXPECT_TEEC_SUCCESS(c,
+		xtest_teec_open_session(&s, &crypt_user_ta_uuid, NULL,
+					&ret_orig)))
+		return;
+
+	res = ta_crypt_cmd_allocate_operation(c, &s, &oph, TEE_ALG_AES_CCM,
+					      TEE_MODE_ENCRYPT, 128);
+	if (!ADBG_EXPECT_TEEC_SUCCESS(c, res))
+		goto err;
+
+	res = ta_crypt_cmd_allocate_transient_object(c, &s, TEE_TYPE_AES,
+						     128, &key_obj);
+	if (!ADBG_EXPECT_TEEC_SUCCESS(c, res))
+		goto err_free_op;
+
+	res = ta_crypt_cmd_populate_transient_object(c, &s, key_obj, &attr, 1);
+	if (!ADBG_EXPECT_TEEC_SUCCESS(c, res))
+		goto err_free_key;
+
+	res = ta_crypt_cmd_set_operation_key(c, &s, oph, key_obj);
+	if (!ADBG_EXPECT_TEEC_SUCCESS(c, res))
+		goto err_free_key;
+
+	res = ta_crypt_cmd_ae_init(c, &s, oph, ae_cases[0].nonce,
+				   ae_cases[0].nonce_len, ae_cases[0].tag_len,
+				   ae_cases[0].aad_len, ae_cases[0].ptx_len);
+	if (!ADBG_EXPECT_TEEC_SUCCESS(c, res))
+		goto err_free_key;
+
+	res = ta_crypt_cmd_set_operation_key(c, &s, oph, (TEE_ObjectHandle)0);
+	ADBG_EXPECT_TEEC_RESULT(c, TEEC_ERROR_TARGET_DEAD, res);
+
+	TEEC_CloseSession(&s);
+	return;
+
+err_free_key:
+	ta_crypt_cmd_free_transient_object(c, &s, key_obj);
+err_free_op:
+	ta_crypt_cmd_free_operation(c, &s, oph);
+err:
+	TEEC_CloseSession(&s);
+}
+ADBG_CASE_DEFINE(regression, 4018, xtest_tee_test_4018,
+		 "TEE_SetOperationKey() panic on an initialized operation")
+
+static void test_ecdh_off_curve_point(ADBG_Case_t *c,
+				      const struct ecdh_invalid_curve_t *v)
+{
+	TEE_ObjectHandle key_handle = TEE_HANDLE_NULL;
+	TEE_ObjectHandle sv_handle = TEE_HANDLE_NULL;
+	TEE_OperationHandle op = TEE_HANDLE_NULL;
+	TEEC_Result res = TEEC_ERROR_GENERIC;
+	TEE_Attribute attrs[2] = { };
+	TEEC_Session session = { };
+	size_t attr_count = 0;
+	uint32_t ret_orig = 0;
+
+	Do_ADBG_BeginSubCase(c, "Invalid curve attack - ECDH %s", v->name);
+
+	res = xtest_teec_open_session(&session, &crypt_user_ta_uuid, NULL,
+				      &ret_orig);
+	if (!ADBG_EXPECT_TEEC_SUCCESS(c, res))
+		return;
+
+	if (!ta_crypt_cmd_is_algo_supported(c, &session,
+					    TEE_ALG_ECDH_DERIVE_SHARED_SECRET,
+					    v->curve)) {
+		Do_ADBG_Log("ECDH %s not supported: skip", v->name);
+		goto out;
+	}
+
+	res = ta_crypt_cmd_allocate_operation(c, &session, &op,
+					      TEE_ALG_ECDH_DERIVE_SHARED_SECRET,
+					      TEE_MODE_DERIVE, v->keysize);
+	if (!ADBG_EXPECT_TEEC_SUCCESS(c, res))
+		goto out;
+
+	res = ta_crypt_cmd_allocate_transient_object(c, &session,
+						     TEE_TYPE_ECDH_KEYPAIR,
+						     v->keysize, &key_handle);
+	if (!ADBG_EXPECT_TEEC_SUCCESS(c, res))
+		goto out;
+
+	xtest_add_attr_value(&attr_count, attrs, TEE_ATTR_ECC_CURVE,
+			     v->curve, 0);
+
+	res = ta_crypt_cmd_generate_key(c, &session, key_handle,
+					v->keysize, attrs, attr_count);
+	if (!ADBG_EXPECT_TEEC_SUCCESS(c, res))
+		goto out;
+
+	res = ta_crypt_cmd_set_operation_key(c, &session, op, key_handle);
+	if (!ADBG_EXPECT_TEEC_SUCCESS(c, res))
+		goto out;
+
+	res = ta_crypt_cmd_free_transient_object(c, &session, key_handle);
+	if (!ADBG_EXPECT_TEEC_SUCCESS(c, res))
+		goto out;
+	key_handle = TEE_HANDLE_NULL;
+
+	res = ta_crypt_cmd_allocate_transient_object(c, &session,
+						     TEE_TYPE_GENERIC_SECRET,
+						     v->secret_size,
+						     &sv_handle);
+	if (!ADBG_EXPECT_TEEC_SUCCESS(c, res))
+		goto out;
+
+	attr_count = 0;
+	xtest_add_attr(&attr_count, attrs, TEE_ATTR_ECC_PUBLIC_VALUE_X,
+		       v->public_x, v->public_x_len);
+	xtest_add_attr(&attr_count, attrs, TEE_ATTR_ECC_PUBLIC_VALUE_Y,
+		       v->public_y, v->public_y_len);
+
+	res = ta_crypt_cmd_derive_key(c, &session, op, sv_handle,
+				      attrs, attr_count);
+	ADBG_EXPECT_TEEC_RESULT(c, TEEC_ERROR_TARGET_DEAD, res);
+
+out:
+	TEEC_CloseSession(&session);
+	Do_ADBG_EndSubCase(c, "Invalid curve attack - ECDH %s", v->name);
+}
+
+static void xtest_tee_test_4019(ADBG_Case_t *c)
+{
+	size_t n;
+
+	for (n = 0; n < ARRAY_SIZE(derive_key_ecdh_invalid_curve); n++)
+		test_ecdh_off_curve_point(c, derive_key_ecdh_invalid_curve + n);
+}
+
+ADBG_CASE_DEFINE(regression, 4019, xtest_tee_test_4019,
+		 "Test ECDH invalid curve attack rejection")
+
+static bool do_algo_discard_4020(ADBG_Case_t *c, TEEC_Session *s,
+				 uint32_t algo, size_t extra_size)
+{
+	bool auth_enc = (algo == TEE_ALG_AES_CCM || algo == TEE_ALG_AES_GCM);
+	TEE_OperationHandle oph = TEE_HANDLE_NULL;
+	TEEC_Result res = TEEC_SUCCESS;
+	uint8_t tmp_tag[96 / 8] = { };
+	size_t split_points[6] = { };
+	uint8_t tag[96 / 8] = { };
+	uint8_t iv[16] = { };
+	uint8_t key[16] = { };
+	uint8_t *plain_text = NULL;
+	uint8_t *ciph_text = NULL;
+	uint8_t *tmp_text = NULL;
+	size_t block_size = 0;
+	size_t text_size = 0;
+	size_t key_size = 0;
+	size_t iv_len = 0;
+	size_t dlen = 0;
+	size_t tlen = 0;
+	bool ret = false;
+	size_t n = 0;
+
+	if (algo == TEE_ALG_DES_CBC_NOPAD) {
+		block_size = TEE_DES_BLOCK_SIZE;
+		key_size = 8;
+	} else {
+		block_size = TEE_AES_BLOCK_SIZE;
+		key_size = sizeof(key);
+	}
+
+	text_size = block_size * 6 + extra_size;
+	split_points[1] = 1;
+	split_points[2] = block_size;
+	split_points[3] = block_size + 1;
+	split_points[4] = block_size * 2;
+	split_points[5] = text_size;
+
+	plain_text = calloc(3, text_size);
+	if (!ADBG_EXPECT_NOT_NULL(c, plain_text))
+		return false;
+	ciph_text = plain_text + text_size;
+	tmp_text = ciph_text + text_size;
+
+	for (n = 0; n < text_size; n++)
+		plain_text[n] = n + 1;
+	for (n = 0; n < ARRAY_SIZE(iv); n++)
+		iv[n] = n + 1;
+	for (n = 0; n < key_size; n++)
+		key[n] = n + 1;
+
+	if (algo != TEE_ALG_AES_ECB_NOPAD) {
+		iv_len = block_size;
+		if (algo == TEE_ALG_AES_CCM)
+			iv_len = 13;
+	}
+
+	/* Compute the reference cipher text (and tag) with an ordinary pass */
+	if (!ADBG_EXPECT_TRUE(c, alloc_oph_4017(c, s, algo, TEE_MODE_ENCRYPT,
+						key, key_size, &oph)))
+		goto out;
+
+	dlen = text_size;
+	if (auth_enc) {
+		tlen = sizeof(tag);
+		res = ta_crypt_cmd_ae_init(c, s, oph, iv, iv_len, tlen, 0,
+					   text_size);
+		if (!ADBG_EXPECT_TEEC_SUCCESS(c, res))
+			goto out;
+		res = ta_crypt_cmd_ae_encrypt_final(c, s, oph, plain_text,
+						    text_size, ciph_text,
+						    &dlen, tag, &tlen);
+	} else {
+		res = ta_crypt_cmd_cipher_init(c, s, oph, iv, iv_len);
+		if (!ADBG_EXPECT_TEEC_SUCCESS(c, res))
+			goto out;
+		res = ta_crypt_cmd_cipher_do_final(c, s, oph, plain_text,
+						   text_size, ciph_text, &dlen);
+	}
+	if (!ADBG_EXPECT_TEEC_SUCCESS(c, res) ||
+	    !ADBG_EXPECT_COMPARE_UNSIGNED(c, text_size, ==, dlen))
+		goto out;
+
+	ta_crypt_cmd_free_operation(c, s, oph);
+	oph = TEE_HANDLE_NULL;
+
+	for (n = 0; n < ARRAY_SIZE(split_points); n++) {
+		size_t initial_count = split_points[n];
+
+		if (!ADBG_EXPECT_TRUE(c, alloc_oph_4017(c, s, algo,
+							TEE_MODE_ENCRYPT, key,
+							key_size, &oph)))
+			goto out;
+
+		if (auth_enc) {
+			tlen = sizeof(tmp_tag);
+			res = ta_crypt_cmd_ae_init(c, s, oph, iv, iv_len,
+						   tlen, 0, text_size);
+		} else {
+			res = ta_crypt_cmd_cipher_init(c, s, oph, iv, iv_len);
+		}
+		if (!ADBG_EXPECT_TEEC_SUCCESS(c, res))
+			goto out;
+
+		if (initial_count) {
+			dlen = text_size;
+			if (auth_enc)
+				res = ta_crypt_cmd_ae_update(c, s, oph,
+							     plain_text,
+							     initial_count,
+							     tmp_text, &dlen);
+			else
+				res = ta_crypt_cmd_cipher_update(c, s, oph,
+								 plain_text,
+								 initial_count,
+								 tmp_text,
+								 &dlen);
+			if (!ADBG_EXPECT_TEEC_SUCCESS(c, res))
+				goto out;
+		}
+
+		if (auth_enc)
+			res = ta_crypt_cmd_ae_encrypt_final_discard(c, s, oph,
+					plain_text + initial_count,
+					text_size - initial_count,
+					tmp_tag, &tlen);
+		else
+			res = ta_crypt_cmd_cipher_do_final_discard(c, s, oph,
+					plain_text + initial_count,
+					text_size - initial_count);
+		if (!ADBG_EXPECT_TEEC_SUCCESS(c, res))
+			goto out;
+		if (auth_enc &&
+		    !ADBG_EXPECT_BUFFER(c, tag, sizeof(tag), tmp_tag, tlen))
+			goto out;
+
+		if (auth_enc) {
+			TEE_OperationHandle doph = TEE_HANDLE_NULL;
+
+			if (!ADBG_EXPECT_TRUE(c, alloc_oph_4017(c, s, algo,
+								TEE_MODE_DECRYPT,
+								key, key_size,
+								&doph)))
+				goto out;
+
+			tlen = sizeof(tag);
+			res = ta_crypt_cmd_ae_init(c, s, doph, iv, iv_len,
+						   tlen, 0, text_size);
+			if (!ADBG_EXPECT_TEEC_SUCCESS(c, res)) {
+				ta_crypt_cmd_free_operation(c, s, doph);
+				goto out;
+			}
+
+			if (initial_count) {
+				dlen = text_size;
+				res = ta_crypt_cmd_ae_update(c, s, doph,
+							     ciph_text,
+							     initial_count,
+							     tmp_text, &dlen);
+				if (!ADBG_EXPECT_TEEC_SUCCESS(c, res)) {
+					ta_crypt_cmd_free_operation(c, s, doph);
+					goto out;
+				}
+			}
+
+			/*
+			 * TEE_AEDecryptFinal() discard case: feed the
+			 * remaining ciphertext with the output discarded,
+			 * but the tag must still be verified.
+			 */
+			res = ta_crypt_cmd_ae_decrypt_final_discard(c, s, doph,
+					ciph_text + initial_count,
+					text_size - initial_count,
+					tag, sizeof(tag));
+			ta_crypt_cmd_free_operation(c, s, doph);
+			if (!ADBG_EXPECT_TEEC_SUCCESS(c, res))
+				goto out;
+		}
+
+		/*
+		 * The discard call above must not have corrupted the
+		 * operation state: reuse the same handle for an ordinary
+		 * pass and check that the output still matches the
+		 * reference.
+		 */
+		dlen = text_size;
+		if (auth_enc) {
+			tlen = sizeof(tmp_tag);
+			res = ta_crypt_cmd_ae_init(c, s, oph, iv, iv_len,
+						   tlen, 0, text_size);
+			if (!ADBG_EXPECT_TEEC_SUCCESS(c, res))
+				goto out;
+			res = ta_crypt_cmd_ae_encrypt_final(c, s, oph,
+							    plain_text,
+							    text_size, tmp_text,
+							    &dlen, tmp_tag,
+							    &tlen);
+		} else {
+			res = ta_crypt_cmd_cipher_init(c, s, oph, iv, iv_len);
+			if (!ADBG_EXPECT_TEEC_SUCCESS(c, res))
+				goto out;
+			res = ta_crypt_cmd_cipher_do_final(c, s, oph,
+							   plain_text,
+							   text_size, tmp_text,
+							   &dlen);
+		}
+		if (!ADBG_EXPECT_TEEC_SUCCESS(c, res) ||
+		    !ADBG_EXPECT_COMPARE_UNSIGNED(c, text_size, ==, dlen) ||
+		    !ADBG_EXPECT_BUFFER(c, ciph_text, text_size, tmp_text,
+					dlen))
+			goto out;
+		if (auth_enc &&
+		    !ADBG_EXPECT_BUFFER(c, tag, sizeof(tag), tmp_tag, tlen))
+			goto out;
+
+		ta_crypt_cmd_free_operation(c, s, oph);
+		oph = TEE_HANDLE_NULL;
+	}
+
+	ret = true;
+out:
+	if (oph)
+		ta_crypt_cmd_free_operation(c, s, oph);
+	free(plain_text);
+	return ret;
+}
+
+static void xtest_tee_test_4020(ADBG_Case_t *c)
+{
+	TEEC_Result res = TEEC_SUCCESS;
+	uint32_t ret_orig = 0;
+	TEEC_Session sess = { };
+
+	res = xtest_teec_open_session(&sess, &crypt_user_ta_uuid, NULL,
+				      &ret_orig);
+	if (!ADBG_EXPECT_TEEC_SUCCESS(c, res))
+		return;
+
+	Do_ADBG_BeginSubCase(c, "TEE_ALG_AES_ECB_NOPAD");
+	ADBG_EXPECT_TRUE(c, do_algo_discard_4020(c, &sess,
+						 TEE_ALG_AES_ECB_NOPAD, 0));
+	Do_ADBG_EndSubCase(c, "TEE_ALG_AES_ECB_NOPAD");
+
+	Do_ADBG_BeginSubCase(c, "TEE_ALG_AES_CBC_NOPAD");
+	ADBG_EXPECT_TRUE(c, do_algo_discard_4020(c, &sess,
+						 TEE_ALG_AES_CBC_NOPAD, 0));
+	Do_ADBG_EndSubCase(c, "TEE_ALG_AES_CBC_NOPAD");
+
+	Do_ADBG_BeginSubCase(c, "TEE_ALG_AES_CTR");
+	ADBG_EXPECT_TRUE(c, do_algo_discard_4020(c, &sess, TEE_ALG_AES_CTR, 0));
+	Do_ADBG_EndSubCase(c, "TEE_ALG_AES_CTR");
+
+	Do_ADBG_BeginSubCase(c, "TEE_ALG_AES_CTR 1 extra byte");
+	ADBG_EXPECT_TRUE(c, do_algo_discard_4020(c, &sess, TEE_ALG_AES_CTR, 1));
+	Do_ADBG_EndSubCase(c, "TEE_ALG_AES_CTR 1 extra byte");
+
+	Do_ADBG_BeginSubCase(c, "TEE_ALG_AES_CTS");
+	ADBG_EXPECT_TRUE(c, do_algo_discard_4020(c, &sess, TEE_ALG_AES_CTS, 0));
+	Do_ADBG_EndSubCase(c, "TEE_ALG_AES_CTS");
+
+	Do_ADBG_BeginSubCase(c, "TEE_ALG_AES_CTS 1 extra byte");
+	ADBG_EXPECT_TRUE(c, do_algo_discard_4020(c, &sess, TEE_ALG_AES_CTS, 1));
+	Do_ADBG_EndSubCase(c, "TEE_ALG_AES_CTS 1 extra byte");
+
+	Do_ADBG_BeginSubCase(c, "TEE_ALG_AES_XTS");
+	ADBG_EXPECT_TRUE(c, do_algo_discard_4020(c, &sess, TEE_ALG_AES_XTS, 0));
+	Do_ADBG_EndSubCase(c, "TEE_ALG_AES_XTS");
+
+	Do_ADBG_BeginSubCase(c, "TEE_ALG_AES_XTS 1 extra byte");
+	ADBG_EXPECT_TRUE(c, do_algo_discard_4020(c, &sess, TEE_ALG_AES_XTS, 1));
+	Do_ADBG_EndSubCase(c, "TEE_ALG_AES_XTS 1 extra byte");
+
+	Do_ADBG_BeginSubCase(c, "TEE_ALG_AES_GCM");
+	ADBG_EXPECT_TRUE(c, do_algo_discard_4020(c, &sess, TEE_ALG_AES_GCM, 0));
+	Do_ADBG_EndSubCase(c, "TEE_ALG_AES_GCM");
+
+	Do_ADBG_BeginSubCase(c, "TEE_ALG_AES_GCM 1 extra byte");
+	ADBG_EXPECT_TRUE(c, do_algo_discard_4020(c, &sess, TEE_ALG_AES_GCM, 1));
+	Do_ADBG_EndSubCase(c, "TEE_ALG_AES_GCM 1 extra byte");
+
+	Do_ADBG_BeginSubCase(c, "TEE_ALG_AES_CCM");
+	ADBG_EXPECT_TRUE(c, do_algo_discard_4020(c, &sess, TEE_ALG_AES_CCM, 0));
+	Do_ADBG_EndSubCase(c, "TEE_ALG_AES_CCM");
+
+	Do_ADBG_BeginSubCase(c, "TEE_ALG_AES_CCM 1 extra byte");
+	ADBG_EXPECT_TRUE(c, do_algo_discard_4020(c, &sess, TEE_ALG_AES_CCM, 1));
+	Do_ADBG_EndSubCase(c, "TEE_ALG_AES_CCM 1 extra byte");
+
+	Do_ADBG_BeginSubCase(c, "TEE_ALG_DES_CBC_NOPAD");
+	ADBG_EXPECT_TRUE(c, do_algo_discard_4020(c, &sess,
+						 TEE_ALG_DES_CBC_NOPAD, 0));
+	Do_ADBG_EndSubCase(c, "TEE_ALG_DES_CBC_NOPAD");
+
+	TEEC_CloseSession(&sess);
+}
+
+ADBG_CASE_DEFINE(regression, 4020, xtest_tee_test_4020,
+		 "Test TEE Internal API Cipher/AE discard output ([outbufopt])")

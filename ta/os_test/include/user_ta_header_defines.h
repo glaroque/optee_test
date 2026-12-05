@@ -13,11 +13,10 @@
 
 #define TA_UUID TA_OS_TEST_UUID
 
-#define TA_FLAGS (TA_FLAG_USER_MODE | TA_FLAG_EXEC_DDR | \
-		  TA_FLAG_MULTI_SESSION)
+#define TA_FLAGS	0
 
-#define TA_STACK_SIZE (8 * 1024)
-#define TA_DATA_SIZE (900 * 1024)
+#define TA_STACK_SIZE	(8 * 1024)
+#define TA_DATA_SIZE	(900 * 1024)
 
 #define TA_CURRENT_TA_EXT_PROPERTIES \
 	{ "myprop.true", USER_TA_PROP_TYPE_BOOL, &(const bool){ true } }, \
